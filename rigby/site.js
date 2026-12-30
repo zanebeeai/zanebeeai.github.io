@@ -1,5 +1,7 @@
 // Rigby dataset site: a hash-routed static app over data/*.json (build_site.py), hf/ (the dataset) and media/ (videos).
 "use strict";
+// the data files carry the build number of the page, so a browser keeps them until the next release
+const BUILD = new URL(document.currentScript.src).searchParams.get("v") || "0";
 // actuated joints: nq holds 7 more coordinates, the floating base's or (fixed base) the block's; a joint can have two actuators
 const joints = b => Math.min(b.nq - 7, b.nu);
 const S = { clips: [], bodies: [], meta: null, recorded: [], contrib: [], matrix: null, byBody: {}, bodyOf: {}, sideCache: {} };
@@ -32,9 +34,9 @@ function wireVideos(root = document) { root.querySelectorAll("video[data-src]").
 
 // ------------------------------------------------------------------ boot
 async function boot() {
-  const [clips, bodies, meta, recorded, contrib] = await Promise.all([...["clips", "bodies", "meta"].map(n => fetch(`data/${n}.json?v=${Date.now()}`).then(r => r.json())),
-    fetch(`data/recorded.json?v=${Date.now()}`).then(r => r.ok ? r.json() : []).catch(() => []),
-    fetch(`data/contributions.json?v=${Date.now()}`).then(r => r.ok ? r.json() : []).catch(() => [])]);
+  const [clips, bodies, meta, recorded, contrib] = await Promise.all([...["clips", "bodies", "meta"].map(n => fetch(`data/${n}.json?v=${BUILD}`).then(r => r.json())),
+    fetch(`data/recorded.json?v=${BUILD}`).then(r => r.ok ? r.json() : []).catch(() => []),
+    fetch(`data/contributions.json?v=${BUILD}`).then(r => r.ok ? r.json() : []).catch(() => [])]);
   S.clips = clips; S.bodies = bodies; S.meta = meta; S.recorded = recorded || []; S.contrib = contrib || [];
   for (const b of bodies) S.bodyOf[b.body] = b;
   for (const c of clips) (S.byBody[c.body] ||= []).push(c);
@@ -784,7 +786,7 @@ const MX = { hab: "land", show: "pass", q: "", sel: null, i: 0 };
 async function matrixPage(app, rest) {
   if (!S.matrix) {
     app.innerHTML = `<div class="wrap page"><p class="note">Loading the matrix…</p></div>`;
-    try { S.matrix = await fetch(`data/matrix.json?v=${Date.now()}`).then(r => r.json()); } catch { app.innerHTML = `<div class="wrap page"><div class="empty-state">The matrix could not be loaded. Reload the page to try again.</div></div>`; return; }
+    try { S.matrix = await fetch(`data/matrix.json?v=${BUILD}`).then(r => r.json()); } catch { app.innerHTML = `<div class="wrap page"><div class="empty-state">The matrix could not be loaded. Reload the page to try again.</div></div>`; return; }
     if (!/^#\/?matrix/.test(location.hash)) return;
   }
   const M = S.matrix, [h, body, skill] = rest;
