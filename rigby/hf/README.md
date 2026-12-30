@@ -24,6 +24,8 @@ configs:
   data_files: index/primitives.jsonl
 - config_name: imported
   data_files: index/imported.jsonl
+- config_name: contributions
+  data_files: index/contributions.jsonl
 ---
 
 # Rigby kinematic motion dataset
@@ -32,7 +34,7 @@ configs:
 
 The clips are **kinematic**: poses, contacts and support are physically possible, but no dynamics were simulated.
 
-In all the repository holds 4,049 motions on 43 robots, 7.6 hours: the 3,938 generated clips on 36 robots (6.5 hours) and 111 motions recorded in physics simulation on 18 animal-inspired robots, 11 of which also have generated clips and 7 of which (dolphin, jellyfish, manta ray, seahorse, shark, snake, tree-climbing snake) have recordings only. Statements that every clip passes every physical check are about the generated clips. See *Imported motions* below.
+In all the repository holds 4,999 recordings on 43 robots, 9.2 hours: the 3,938 generated clips on 36 robots (6.5 hours), 111 motions recorded in physics simulation on 18 animal-inspired robots, 11 of which also have generated clips and 7 of which (dolphin, jellyfish, manta ray, seahorse, shark, snake, tree-climbing snake) have recordings only, and 950 contributed recordings (1.6 hours), 372 kinematic and 578 in physics simulation. Statements that every clip passes every physical check are about the generated clips. See *Imported motions* and *Contributed recordings* below.
 
 ## At a glance
 
@@ -143,6 +145,23 @@ The label check is a strict, automatic test of each skill's definition.
 
 A robot with two body files uses two revisions of its model across its motions; each clip's record names its body file. The robots and motions are Yi Zhou's and are released under the same licence as the rest of the dataset.
 
+## Contributed recordings
+
+950 recordings on 43 robots and 74 skills, 1.6 hours, by Yi Zhou. They came in as pull requests and keep their own folders under `contributions/<id>/`; `index/contributions.jsonl` has one row for each. They are kept apart from the generated clips above, so the paper's experiments and the numbers of the main set do not include them.
+
+| Kind | Recordings | Minutes | What each one passed |
+|---|---|---|---|
+| Kinematic, the robot's released primitives | 282 | 17 | every motion check, and the skill's test or a task-specific one |
+| Kinematic, extended primitives | 90 | 5 | the same; replay needs the clip's own modes, gait or sole alignment, kept in its record |
+| Physics simulation in a task scene | 578 | 77 | tests written for the scene: objects moved, footholds, clearances, water forces (approximate) |
+
+- `outcome` says which test a recording passed: `benchmark pass` (the fixed test of one of the 12 skills), `task-specific pass` or `scene simulation pass`.
+- These are selected successes that fill gaps in coverage. They do not measure how often a robot succeeds at a skill.
+- In a simulation, `qpos` is that of the scene's model, so it can hold objects as well as the robot. `fps` is the rate of the stored states (50, 500 or 1,000 per second), and `duration_s` is the time they span.
+- Previews of some long simulations are sped up or cut short; the arrays are complete.
+
+To offer motions of your own, open a pull request on this dataset that adds a folder under `contributions/`. Contributors are credited by name in every row.
+
 ## Files
 
 ```
@@ -159,6 +178,9 @@ imported/<body>/<task>.npz        an imported motion (robot at 50 fps, and the s
 imported/<body>/<task>.json       its record: origin, how it was made, author's validation, kinematic checks
 imported/<body>/<task>.scene.xml  the scene it was recorded in
 index/imported.jsonl              one row per imported motion
+index/contributions.jsonl         one row per contributed recording: robot, skill, outcome, contributor, file paths
+contributions/<id>/...            a contribution as its author sent it
+contributions/<id>/supplement/records/<kind>/<name>/   one recording of a supplement ZIP: arrays, report, preview
 ```
 
 Each `.npz` holds `qpos` (frames x nq, the qpos order of `bodies/<robot>.xml`; a floating base comes first as position and quaternion w,x,y,z), `qvel`, `tip_pos` (frames x tips x 3, world frame, metres), `contact` (frames x contact edges, in the order of `contact_edges` in `bodies/<robot>.json`, 1 = touching) and `fps`.

@@ -294,4 +294,69 @@ details summary { cursor: pointer; font-size: 13px; color: var(--ink2) }
 .gs > * { min-width: 0 }
 #get table.files td:first-child { white-space: normal; overflow-wrap: anywhere; width: 40% }
 #get pre.code { white-space: pre; overflow-x: auto }
-
+/* transfer: the paths' colours, and the share of valid transfers with each method */
+.xfer { display: grid; grid-template-columns: 1fr 56px 5fr; margin-top: 28px } .xfer .to { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px }
+.xfer figure { margin: 0; min-width: 0 } .xfer figcaption { display: flex; flex-direction: column; gap: 1px; margin-top: 6px; font-size: 13px } .xfer figcaption b { font-weight: 600 }
+.xfer figcaption span { color: var(--ink3); font: 11px var(--f-mono) } .xfer .src .media { outline: 2px solid var(--accent); outline-offset: 2px }
+.xarrow { position: relative; align-self: start; height: 2px; margin: 62px 12px 0 14px; background: var(--ink2) } .xarrow::after { content: ""; position: absolute; right: 0; top: 50%; width: 10px; height: 10px; border: solid var(--ink2); border-width: 2px 2px 0 0; transform: translateY(-50%) rotate(45deg) }
+@media (max-width: 1000px) {                      /* the source above, the arrow pointing down to the targets */
+  .xfer { grid-template-columns: 1fr } .xfer .src { width: calc(50% - 5px); justify-self: center } .xfer .to { grid-template-columns: repeat(2, 1fr) }
+  .xarrow { justify-self: center; width: 2px; height: 34px; margin: 12px 0 14px } .xarrow::after { right: auto; left: 50%; top: auto; bottom: 0; transform: translateX(-50%) rotate(135deg) }
+}
+.tkey { display: flex; align-items: center; margin-top: 14px } .tkey i { width: 18px; height: 3px; border-radius: 2px; margin-right: 7px } .tkey .s { background: #2f5fe0 } .tkey .t { background: #e0662f; margin-left: 20px }
+.duel { margin-top: 32px; max-width: 760px } .duel h3 { font-size: 15px; font-weight: 600; margin-bottom: 12px }
+.duel div { display: grid; grid-template-columns: 180px 1fr 64px; align-items: center; gap: 14px; margin-top: 8px; font-size: 14px }
+.duel i { height: 22px; border-radius: 2px; background: linear-gradient(var(--ink3), var(--ink3)) 0 0 / var(--p) 100% no-repeat var(--bg2) } .duel i.us { background-image: linear-gradient(var(--accent), var(--accent)) }
+.duel b { font: 300 28px/1 var(--f-sans); font-variant-numeric: tabular-nums }
+@media (max-width: 560px) { .duel div { grid-template-columns: 1fr 56px } .duel span { grid-column: 1 / -1 } }
+.h3 { font-size: 20px; font-weight: 600; margin: 44px 0 6px; letter-spacing: -.01em }
+/* the contributed recordings in their scenes */
+.showrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 12px; margin-top: 28px }
+.showrow a { text-decoration: none; min-width: 0; font-size: 13px }
+.showrow .media { aspect-ratio: 8/5; margin-bottom: 6px }
+.showrow b { font-weight: 600 } .showrow span { color: var(--ink2); margin-left: 6px }
+.showrow a:hover b { text-decoration: underline; text-underline-offset: 3px }
+/* contribute */
+.steps3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 28px } .steps3 .step p { font-size: 14px }
+table.credits { border-collapse: collapse; font-size: 14px; margin-top: 8px; font-variant-numeric: tabular-nums }
+table.credits th { text-align: left; font-weight: 500; color: var(--ink3); font-size: 12px }
+table.credits th, table.credits td { padding: 7px 32px 7px 0; border-bottom: 1px solid var(--line) }
+.page-top section.band { padding-top: 32px }
+@media (max-width: 900px) { .showrow { grid-template-columns: repeat(2, 1fr) } .steps3 { grid-template-columns: 1fr } }
+/* the matrix page */
+:root { --sim: #1f8f7a } :root[data-theme="dark"] { --sim: #4fc3a8 }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sim: #4fc3a8 } }
+.mxbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 24px 0 12px }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 3px; overflow: hidden }
+.seg button { font: 500 13px var(--f-sans); padding: 7px 14px; border: 0; background: var(--panel); color: var(--ink2); cursor: pointer }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg) }
+.seg button:focus-visible, .mxx button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+.mxkey { font-size: 12px; color: var(--ink2); display: inline-flex; align-items: center }
+.mxkey i { width: 11px; height: 11px; border-radius: 2px; margin: 0 6px 0 12px } .mxkey .k { background: var(--accent) } .mxkey .p { background: var(--sim) }
+.mxbar .count { margin-left: auto }
+.mxbody { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start }
+.mxscroll { overflow: auto; max-height: min(78vh, 860px); border: 1px solid var(--line); border-radius: var(--r); background: var(--panel) }
+table.mxx { border-collapse: separate; border-spacing: 0; font-size: 12px }
+.mxx th { font-weight: 400; background: var(--panel) }
+.mxx thead th { position: sticky; z-index: 2 } .mxx thead tr:first-child th { top: 0; height: 26px }
+.mxx thead tr:nth-child(2) th { top: 26px; border-bottom: 1px solid var(--line) }
+.mxx th.g { text-align: left; padding: 0; color: var(--ink3); font-size: 11px; max-width: 0; overflow: hidden } .mxx th.g span { padding: 0 5px; white-space: nowrap }
+.mxx th.s { height: 128px; vertical-align: bottom; padding: 0 0 8px }
+.mxx th.s span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; color: var(--ink2) }
+.mxx tbody th, .mxx th.c { position: sticky; left: 0; z-index: 1; text-align: left; padding: 0 12px; white-space: nowrap; border-right: 1px solid var(--line); max-width: 190px; overflow: hidden; text-overflow: ellipsis }
+.mxx thead th.c { z-index: 3; left: 0; border-bottom: 1px solid var(--line) }
+.mxx tbody th a { text-decoration: none } .mxx tbody th a:hover { text-decoration: underline } .mxx tbody tr:hover th { color: var(--accent) }
+.mxx td { padding: 1px; min-width: 26px } .mxx .f { border-left: 1px solid var(--line) }
+.mxx button { --c: var(--accent); display: block; width: 100%; min-width: 24px; height: 24px; border: 0; border-radius: 2px; cursor: pointer; font: 11px var(--f-sans); font-variant-numeric: tabular-nums; color: var(--ink); background: color-mix(in srgb, var(--c) 24%, var(--panel)) }
+.mxx button.p { --c: var(--sim) } .mxx button.d2 { background: color-mix(in srgb, var(--c) 42%, var(--panel)) } .mxx button.d3 { background: color-mix(in srgb, var(--c) 62%, var(--panel)) }
+.mxx button:hover, .mxx button.on { background: var(--c); color: var(--bg) } .mxx button.on { font-weight: 600 }
+.mxside { position: sticky; top: 72px; display: flex; flex-direction: column; gap: 10px } .mxside .btn { align-self: flex-start }
+.mxhead b { display: block; font-size: 18px } .mxhead span { color: var(--ink2); font-size: 14px }
+.mxnav { display: flex; align-items: center; justify-content: space-between } .mxnav button:disabled { opacity: .4; cursor: default }
+.mxout { margin: 0; font-size: 13px; color: var(--ink2) }
+.nopre { padding: 40px 16px; text-align: center; font-size: 13px; color: var(--ink2); background: var(--bg2); border-radius: 3px }
+@media (max-width: 900px) {
+  .mxbody { grid-template-columns: minmax(0, 1fr) } .mxside { position: static; order: -1 } .mxbar .count { margin-left: 0 } .mxscroll { max-height: 70vh }
+  .mxx tbody th, .mxx th.c { max-width: 116px; padding: 0 8px }
+}
+.ctas .btn { align-self: center; vertical-align: middle }

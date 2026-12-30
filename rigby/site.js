@@ -2,7 +2,7 @@
 "use strict";
 // actuated joints: nq holds 7 more coordinates, the floating base's or (fixed base) the block's; a joint can have two actuators
 const joints = b => Math.min(b.nq - 7, b.nu);
-const S = { clips: [], bodies: [], meta: null, recorded: [], byBody: {}, bodyOf: {}, sideCache: {} };
+const S = { clips: [], bodies: [], meta: null, recorded: [], contrib: [], matrix: null, byBody: {}, bodyOf: {}, sideCache: {} };
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nice = s => String(s ?? "").replace(/_/g, " ");
@@ -22,17 +22,20 @@ const io = new IntersectionObserver(es => es.forEach(e => {
   if (e.isIntersecting) { if (!v.src && v.dataset.src) v.src = v.dataset.src; v.play().catch(() => {}); }
   else if (!v.paused) v.pause();
 }), { rootMargin: "200px" });
+// a file of the site's own media folder, or a full address (a contributed recording plays from the dataset on Hugging Face)
+const media = src => /^https:/.test(src || "") ? src : `media/${src}`;
 function vid(src, cls = "") {
   if (!src) return `<div class="media ${cls}" aria-hidden="true"></div>`;
-  return `<div class="media ${cls}"><video data-src="media/${esc(src)}" muted loop playsinline preload="none"></video></div>`;
+  return `<div class="media ${cls}"><video data-src="${esc(media(src))}" muted loop playsinline preload="none"></video></div>`;
 }
 function wireVideos(root = document) { root.querySelectorAll("video[data-src]").forEach(v => io.observe(v)); }
 
 // ------------------------------------------------------------------ boot
 async function boot() {
-  const [clips, bodies, meta, recorded] = await Promise.all([...["clips", "bodies", "meta"].map(n => fetch(`data/${n}.json?v=${Date.now()}`).then(r => r.json())),
-    fetch(`data/recorded.json?v=${Date.now()}`).then(r => r.ok ? r.json() : []).catch(() => [])]);
-  S.clips = clips; S.bodies = bodies; S.meta = meta; S.recorded = recorded || [];
+  const [clips, bodies, meta, recorded, contrib] = await Promise.all([...["clips", "bodies", "meta"].map(n => fetch(`data/${n}.json?v=${Date.now()}`).then(r => r.json())),
+    fetch(`data/recorded.json?v=${Date.now()}`).then(r => r.ok ? r.json() : []).catch(() => []),
+    fetch(`data/contributions.json?v=${Date.now()}`).then(r => r.ok ? r.json() : []).catch(() => [])]);
+  S.clips = clips; S.bodies = bodies; S.meta = meta; S.recorded = recorded || []; S.contrib = contrib || [];
   for (const b of bodies) S.bodyOf[b.body] = b;
   for (const c of clips) (S.byBody[c.body] ||= []).push(c);
   window.addEventListener("hashchange", route);
@@ -49,6 +52,9 @@ function route() {
   else if (page === "robot") app.innerHTML = robotPage(rest[0]);
   else if (page === "robots") app.innerHTML = robotsPage();
   else if (page === "recorded") { app.innerHTML = rest.length > 1 ? recordedClipPage(rest.join("/")) : recordedPage(); window.scrollTo(0, 0); }
+  else if (page === "contributed") { app.innerHTML = contributedPage(rest.join("/")); window.scrollTo(0, 0); }
+  else if (page === "matrix") return matrixPage(app, rest);
+  else if (page === "contribute") app.innerHTML = `<div class="page-top">${contributeSection(true)}</div>`;
   else if (page === "get") app.innerHTML = getPage();
   else app.innerHTML = homePage();
   if (page === "browse") wireBrowse();
@@ -58,20 +64,21 @@ function route() {
 }
 
 // ------------------------------------------------------------------ home
+const REPO_URL = "https://github.com/zanebeeai/rigby", REPO_OPEN = false;   // the code repository: a link once it is public
 const PAPER_URL = "";   // the paper's address on arXiv. While this is empty the Paper button is shown dimmed and is not a link.
 // First screen: every one of the 43 robots, mixed, in no order of body plan or skill, all of one size and on one ground;
 // two robots are there twice, to fill nine columns by five rows. g: a generated clip (robot, skill); r: a recorded clip
 // (its id), shown in its light render.
 const FIRST = [
-  { r: "astral_monkey/monkey_bars" }, { g: ["franka_emika_panda", "trace_circle"] }, { g: ["astral_kitsune", "wave"] }, { g: ["unitree_h1", "wave"] },
-  { r: "astral_shark/bank_recover" }, { g: ["v3_hexapod_s3101", "step_forward"] }, { g: ["boston_dynamics_spot", "bow"] }, { r: "astral_prism_m/grasp_reposition" },
+  { m: "monkey-push", h: "physics/astral_monkey-push", t: "Monkey: push a block" }, { g: ["franka_emika_panda", "trace_circle"] }, { g: ["astral_kitsune", "wave"] }, { g: ["unitree_h1", "wave"] },
+  { r: "astral_shark/bank_recover" }, { g: ["v3_hexapod_s3101", "step_forward"] }, { g: ["boston_dynamics_spot", "bow"] }, { m: "mantis-stack", h: "physics/astral_prism_m-stack", t: "Praying mantis: stack blocks" },
   { g: ["universal_robots_ur5e", "wave"] }, { r: "astral_octopus/coconut_den" }, { g: ["unitree_go2", "trace_circle"] }, { g: ["apptronik_apollo", "point"] },
-  { r: "astral_crocodile/bite_release" }, { g: ["mobile_crane", "reach_forward"] }, { g: ["astral_weaver_s", "wave"] }, { g: ["kinova_gen3", "point"] },
-  { r: "astral_jellyfish/capture_release" }, { g: ["unitree_g1", "kick_swing"] }, { r: "astral_ember_f_b/cache_food" }, { g: ["ufactory_xarm7", "tap_twice"] },
-  { g: ["anybotics_anymal_c", "turn_in_place"] }, { r: "astral_serpens_arbor/up_down" }, { g: ["mobile_wheeled_biped", "turn_in_place"] }, { g: ["astral_aegis_t", "wave"] },
+  { m: "crocodile-carry", h: "physics/astral_crocodile-carry", t: "Crocodile: carry an object" }, { g: ["mobile_crane", "reach_forward"] }, { g: ["astral_weaver_s", "wave"] }, { g: ["kinova_gen3", "point"] },
+  { r: "astral_jellyfish/capture_release" }, { g: ["unitree_g1", "kick_swing"] }, { r: "astral_ember_f_b/cache_food" }, { m: "xarm7-push", h: "physics/ufactory_xarm7-push", t: "xArm7: push a block" },
+  { g: ["anybotics_anymal_c", "turn_in_place"] }, { r: "astral_serpens_arbor/up_down" }, { g: ["mobile_wheeled_biped", "turn_in_place"] }, { m: "tortoise-push", h: "physics/astral_aegis_t-push", t: "Tortoise: push a block" },
   { g: ["mobile_dog_arm_v2", "lift_and_hold"] }, { r: "astral_vanta_l_b/ceiling_catch" }, { g: ["kuka_iiwa_14", "lift_and_hold"] }, { r: "astral_manta_ray_c/feeding_loop" },
   { g: ["v3_six_arm_crawler_s3103", "wave"] }, { g: ["booster_t1", "twist"] }, { g: ["unitree_a1", "crouch"] }, { g: ["astral_iguana", "reach_forward"] },
-  { g: ["mobile_octopus", "tap_twice"] }, { g: ["zoo_dual_arm", "trace_circle"] }, { g: ["astral_salamander", "lift_and_hold"] }, { g: ["v3_reverse_knee_quadruped_s3104", "kick_swing"] },
+  { m: "octopus-carry", h: "physics/mobile_octopus-carry", t: "Mobile octopus: carry an object" }, { m: "dual-arm-stack", h: "physics/zoo_dual_arm-stack", t: "Dual arm: stack blocks" }, { g: ["astral_salamander", "lift_and_hold"] }, { g: ["v3_reverse_knee_quadruped_s3104", "kick_swing"] },
   { g: ["v3_hexapod_s20261104", "tap_twice"] }, { g: ["simple_dog", "twist"] }, { g: ["random_gripper_s41", "reach_forward"] }, { g: ["v3_reverse_knee_quadruped_s20261104", "step_forward"] },
   { r: "astral_dolphin_c/echo_retrieval" }, { r: "astral_seahorse_c/courtship_duet" }, { r: "astral_serpens_b/pipe_concertina" }, { r: "astral_kitsune/tipping_beam" }, { r: "astral_vanta_l_b/branch_hide" },
 ];
@@ -96,6 +103,7 @@ const recFind = id => { for (const g of S.recorded) { const c = g.clips.find(k =
 function firstTiles() {
   return FIRST.map((t, i) => {
     const seed = Math.sin((i + 1) * 12.9898 + 78.233) * 43758.5453, z = (seed - Math.floor(seed)).toFixed(3);
+    if (t.m) return `<a class="tile" href="#/contributed/${esc(t.h)}" data-z="${z}" aria-label="${esc(t.t)}"><video data-src="media/contrib/${esc(t.m)}.mp4" muted loop playsinline preload="none"></video></a>`;
     if (t.r) {
       const x = recFind(t.r), v = x && (x.c.video_light || x.c.video); if (!v) return "";
       return `<a class="tile" href="#/recorded/${esc(x.c.id)}" data-z="${z}" aria-label="${esc(x.g.name)}: ${esc(x.c.title)}"><video data-src="media/${esc(v)}" muted loop playsinline preload="none"></video></a>`;
@@ -122,18 +130,43 @@ function skillGrid() {
   }
   return `<div class="mx-wrap"><div class="matrix flat" style="grid-template-columns:auto repeat(${cols.length}, minmax(84px, 1fr))">${t}</div></div>`;
 }
-// One recorded stroke carried to five robots (the paper's first figure). These clips are replays and lecture edits of
-// that demonstration, published beside the dataset: they are not in it and are not counted in any figure on the page.
-const STROKES = [["recorded-player", "Recorded player", "motion capture"], ["g1-wrist", "Unitree G1, wrist", "lecture replay"],
-  ["panda-gripper", "Franka Panda, gripper", "lecture replay"], ["go2-foot", "Unitree Go2, front foot", "lecture replay"],
-  ["octopus-t4", "Octopus, one tentacle", "physics replay"], ["kitsune-tail", "Nine-tailed fox, middle tail", "physics replay"]];
-function strokeSection() {
+// One released motion (the Panda's circle) carried to five robots by the released transfer; each passes all four of the
+// paper's tests (transfer_demo.py scores and renders them).
+const TRANSFER = [["source", "Franka Panda", "source, gripper"], ["unitree_h1", "Unitree H1", "arm"], ["boston_dynamics_spot", "Spot", "front foot"],
+  ["v3_hexapod_s3101", "Hexapod", "front foot"], ["astral_crocodile", "Crocodile", "jaw"], ["mobile_dog_arm_v2", "Dog with an arm", "gripper"]];
+function transferSection() {
+  const fig = ([f, t, how]) => `<figure><div class="media"><video data-src="media/transfer/${f}.mp4" muted loop playsinline preload="none"></video></div><figcaption><b>${esc(t)}</b><span>${esc(how)}</span></figcaption></figure>`;
+  const [src, ...to] = TRANSFER;
+  return `<section class="band">
+  <div class="wrap">
+    <h2 class="h2">Cross-embodiment <b>skill transfer</b></h2>
+    <p class="lede">Write a motion once, and Rigby carries it to other robots. Each robot repeats it with its own primitives.</p>
+    <div class="xfer"><div class="src">${fig(src)}</div><i class="xarrow" aria-hidden="true"></i><div class="to">${to.map(fig).join("")}</div></div>
+    <p class="note tkey"><i class="s"></i>path on the source robot<i class="t"></i>path on the new robot</p>
+    <div class="duel" role="img" aria-label="Transfers that are valid motions: Rigby 74 percent, inverse kinematics 27 percent">
+      <h3>Transfers that give a valid motion</h3>
+      <div><span>Rigby (ours)</span><i style="--p:74%" class="us"></i><b>74%</b></div>
+      <div><span>Inverse kinematics (IK)</span><i style="--p:27%"></i><b>27%</b></div>
+    </div>
+  </div>
+</section>`;
+}
+// Contributed recordings that show the breadth of the set, in the scenes they were made in.
+const SHOW = [["dolphin-sprint", "water/astral_dolphin_b-sprint", "Dolphin", "sprint"], ["spider-beam", "physics/astral_weaver_s-cross_beam", "Spider", "cross a beam"],
+  ["crocodile-bank", "water/astral_crocodile_b-bank_crossing", "Crocodile", "swim from bank to bank"], ["fox-dig", "physics/astral_ember_f_b-dig", "Fox", "dig"],
+  ["jellyfish-maze", "water/astral_jellyfish-navigate_maze", "Jellyfish", "navigate a maze"], ["anymal-beam", "precision/anybotics_anymal_c-cross_beam", "ANYmal C", "cross a narrow beam"],
+  ["octopus-prey", "water/astral_octopus-capture_prey", "Marine octopus", "capture prey"], ["spot-stairs", "physics/boston_dynamics_spot-climb_stairs", "Spot", "climb stairs"]];
+function matrixSection() {
+  const st = S.meta.stats, x = st.matrix || {};
   return `<section class="band dots">
   <div class="wrap">
-    <h2 class="h2">One recorded forehand, <b>five robots</b></h2>
-    <p class="lede">A table-tennis player's topspin forehand, recorded by motion capture, and the same stroke on a humanoid's wrist, an arm's gripper, a quadruped's front foot, an octopus's tentacle and the middle tail of the nine-tailed fox. The red racket marks the tip that moves.</p>
-    <div class="strokes">${STROKES.map(([f, t, how]) => `<figure><div class="media"><video data-src="media/forehand/${f}.mp4" muted loop playsinline preload="none"></video></div><figcaption><b>${esc(t)}</b><span>${esc(how)}</span></figcaption></figure>`).join("")}</div>
-    <p class="note" style="margin-top:14px;max-width:80ch">These six clips are physics replays and lecture edits of the stroke-transfer demonstration, each on its own background. They are not part of the dataset and are not counted in its totals.</p>
+    <h2 class="h2">Motion dataset and <b>Robot&ndash;Skill Matrix</b></h2>
+    <p class="lede">${fmt(st.total_motions)} recordings on ${st.total_robots} robots. The matrix arranges them with robots as rows and skills as columns, on land and in the water: ${x.skills} skills, ${x.skills_seen} of them with at least one recording. Open a cell to compare its recordings.</p>
+    <div class="showrow">${SHOW.map(([f, h, r, k]) => `<a href="#/contributed/${esc(h)}"><div class="media"><video data-src="media/contrib/${f}.mp4" muted loop playsinline preload="none"></video></div><b>${esc(r)}</b><span>${esc(k)}</span></a>`).join("")}</div>
+    <div class="ctas" style="margin-top:22px"><a class="btn" href="#/matrix/land">Open the matrix</a><a class="btn ghost" href="#/matrix/marine">Marine robots</a></div>
+    <h3 class="h3">Eight skills on eight robots</h3>
+    <p class="note" style="max-width:70ch">A corner of the matrix. Each skill is asked for in one sentence, and each robot answers it in its own primitives.</p>
+    ${skillGrid()}
   </div>
 </section>`;
 }
@@ -149,7 +182,7 @@ function homePage() {
       <h1 id="hero-title"><b>Rigby:</b> Motion Primitives for <span class="nb">Cross-Embodiment</span> Skill Transfer</h1>
       <div class="hero-rest" id="hero-rest">
       ${authorsHTML()}
-      <p class="sub"><b>${st.bodies} robots</b>, <b>${fmt(st.clips)} motion clips</b>, generated from nothing but each robot's model: a language model proposes the robot's primitives and composes them into motions. Every frame of every clip passes every physical check.</p>
+      <p class="sub"><b>${st.total_robots} robots</b>, <b>${fmt(st.total_motions)} recordings</b>. From nothing but a robot's model, a language model proposes the robot's motion primitives and composes them into motions, which are checked on every frame and can be carried to other robots.</p>
       <div class="ctas"><a class="btn" href="https://huggingface.co/datasets/${esc(S.meta.hf_repo)}" target="_blank" rel="noopener"><img class="hfi" src="hf-logo.svg" alt="">Download dataset</a><a class="btn ghost" href="#/browse">Browse clips</a>${paperButton()}</div>
       </div>
     </div>
@@ -162,44 +195,39 @@ function homePage() {
 </section>
 <section class="band dots">
   <div class="wrap">
-    <h2 class="h2">How Rigby generates motions <b>with primitives</b></h2>
+    <h2 class="h2">How Rigby generates motions <b>with motion primitives</b></h2>
     <p class="lede">From the robot model to a checked motion in four steps: the robot's primitives, the program that composes them, and the checks every frame passes. Pick an example; each panel shows the real artefacts for that clip.</p>
     <div class="rail" id="rail"></div>
     <div class="pipe" id="pipe"></div>
   </div>
 </section>
-<section class="band">
-  <div class="wrap">
-    <h2 class="h2">One sentence, <b>every robot</b></h2>
-    <p class="lede">A skill is asked for in one sentence, and each robot answers it in its own primitives. Click a tile to open the clip.</p>
-    ${skillGrid()}
-  </div>
-</section>
-${strokeSection()}
+${transferSection()}
+${matrixSection()}
 <section class="band dark">
   <div class="wrap">
     <h2 class="h2">One pipeline, <b>every body plan</b></h2>
     <p class="lede">Arms, quadrupeds, humanoids, hexapods, octopuses, wheeled bodies, a crane and animal-inspired robots: each gets its own primitives, measured by forward kinematics, and every clip is composed from them.</p>
     <div class="stats four">
-      <div class="stat"><b class="num">${fmt(st.total_motions)}</b><span>motions in all, on ${st.total_robots} robots: ${fmt(st.total_hours, 1)} hours at 50 fps</span></div>
+      <div class="stat"><b class="num">${fmt(st.total_motions)}</b><span>recordings in all, on ${st.total_robots} robots: ${fmt(st.total_hours, 1)} hours</span></div>
       <div class="stat"><b class="num">${fmt(st.clips)}</b><span>generated by the pipeline on ${st.bodies} robots, ${fmt(st.hours, 1)} hours (${fmt(st.skill_clips)} skill, ${fmt(st.taskblind_clips)} task-blind, ${fmt(st.procedural_clips)} procedural)</span></div>
-      <div class="stat"><b class="num">${fmt(st.recorded_clips)}</b><span>recorded in physics simulation on the ${st.recorded_robots} animal-inspired robots: ${st.recorded_both} of them also have generated motions, ${st.recorded_only} (${esc((st.recorded_only_names || []).join(", "))}) have recordings only</span></div>
-      <div class="stat"><b class="num">${st.total_robots}</b><span>robots: ${st.bodies} with generated motions (the paper's experiments ran on ${st.experiment_bodies} of them, ${st.held_out} held out for the transfer test) and ${st.recorded_only} with recordings only</span></div>
-      <div class="stat"><b class="num">${fmt(st.primitives)}</b><span>primitives and ${fmt(st.gaits)} gaits, written by the model before any motion is requested</span></div>
-      <div class="stat"><b class="num">100%</b><span>of the generated clips pass every physical check on every frame; failing takes were removed</span></div>
-      <div class="stat"><b class="num">${st.skills}</b><span>skills, each asked for in one sentence, in the generated set</span></div>
-      <div class="stat"><b class="num">${nVal}/${fmt(st.recorded_clips)}</b><span>recordings pass their author's own validation in simulation, a different guarantee from the generated set's checks</span></div>
+      <div class="stat"><b class="num">${fmt(st.recorded_clips)}</b><span>recorded in physics simulation on the ${st.recorded_robots} animal-inspired robots: ${st.recorded_both} of them also have generated motions, ${st.recorded_only} (${esc((st.recorded_only_names || []).join(", "))}) have no generated motions</span></div>
+      <div class="stat"><b class="num">${fmt(st.contributed)}</b><span>contributed recordings on all ${st.total_robots} robots, ${fmt(st.contributed_hours, 1)} hours: ${st.contributed_kinematic} kinematic and ${st.contributed_sim} in physics simulation, each passing a test of its task</span></div>
+      <div class="stat"><b class="num">${st.total_robots}</b><span>robots: ${st.bodies} with generated motions (the paper's experiments ran on ${st.experiment_bodies} of them, ${st.held_out} held out for the transfer test) and ${st.recorded_only} in simulation only</span></div>
+      <div class="stat"><b class="num">${fmt(st.primitives)}</b><span>pose primitives and ${fmt(st.gaits)} gaits, made before any motion is requested</span></div>
+      <div class="stat"><b class="num">100%</b><span>of the generated clips pass every motion check on every frame; failing takes were removed</span></div>
+      <div class="stat"><b class="num">${(st.matrix || {}).skills}</b><span>skills in the matrix, ${(st.matrix || {}).skills_seen} with a recording; ${st.skills} of them are the benchmark of the paper's experiments</span></div>
     </div>
   </div>
 </section>
 <section class="band dots">
   <div class="wrap">
     <h2 class="h2">${st.bodies} robots, <b>one method</b></h2>
-    <p class="lede">The pipeline wrote primitives and motions for all ${st.bodies}.${only ? ` Another ${only} robots, swimmers and snakes, are in the dataset with motions recorded in simulation only.` : ""}</p>
+    <p class="lede">The pipeline wrote primitives and motions for all ${st.bodies}.${only ? ` Another ${only} robots, swimmers and snakes, are in the dataset with physics simulations only.` : ""}</p>
     ${robotCards(true)}
     <a class="btn small ghost" style="margin-top:14px" href="#/robots">See all robots</a>
   </div>
 </section>
+${contributeSection(false)}
 ${getSection()}`;
 }
 function robotCards(scroll) {                     // scroll: one row that scrolls sideways (the home page), else a grid
@@ -213,7 +241,7 @@ function robotCards(scroll) {                     // scroll: one row that scroll
   const rec = S.recorded.filter(g => !g.body).map(g => { const c = g.clips.find(k => k.video); return `
     <a class="rcard" href="#/robot/${esc(g.page_body)}">
       <div class="media">${c ? `<video data-src="media/${esc(c.video)}" muted loop playsinline preload="none"></video>` : ""}</div>
-      <div class="t"><span class="tag ho">recorded motions only</span><b>${esc(g.name)}</b>
+      <div class="t"><span class="tag ho">simulation only</span><b>${esc(g.name)}</b>
       <span>${g.clips.length} motions recorded in simulation</span></div>
     </a>`; });
   return `<div class="robots${scroll ? " hscroll" : ""}"${scroll ? ' tabindex="0" role="region" aria-label="Robots, scroll sideways"' : ""}>${gen.concat(rec).join("")}</div>`;
@@ -263,6 +291,7 @@ print(r["title"], qpos.shape, scene_qpos.shape, list(program))</pre>
         <tr><td>procedural/&lt;robot&gt;/*.npz</td><td>gait, balance, drive and random clips made without a model</td></tr>
         <tr><td>index/imported.jsonl</td><td>one row per recorded motion: robot, model (body), task, title, file paths</td></tr>
         <tr><td>imported/&lt;body&gt;/&lt;task&gt;.*</td><td>a motion recorded in simulation (a separate subset, not pipeline output): .npz the robot's qpos and the whole scene as recorded, .scene.xml its scene, .composition.json.gz its primitive program, .json its record</td></tr>
+        <tr><td>index/contributions.jsonl</td><td>one row per contributed recording: robot, skill, outcome, contributor, file paths (under contributions/&lt;id&gt;/)</td></tr>
         <tr><td>primitives/&lt;robot&gt;.json</td><td>the robot's primitives and gaits, their coverage, the model that wrote them</td></tr>
         <tr><td>bodies/&lt;robot&gt;.xml, .json</td><td>the MuJoCo model each clip is in, and its measured description</td></tr>
         <tr><td>index/bodies.jsonl, primitives.jsonl</td><td>one row per robot and per primitive</td></tr>
@@ -409,10 +438,10 @@ function browsePage(params) {
   const skills = SKILL_ORDER.filter(s => S.meta.skills.includes(s));
   const pills = (key, opts) => opts.map(([v, t]) => `<button class="pill" data-k="${key}" data-v="${esc(v)}" aria-pressed="${F[key] === v}">${esc(t)}</button>`).join("");
   return `<div class="wrap page">
-  <div class="bhead"><div><h1 class="h2">Every clip</h1></div>
+  <div class="bhead"><div><h1 class="h2">Every recording</h1></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="count" id="count"></span><button class="btn small ghost" id="rand">Random clip</button></div></div>
   <div class="facets" id="facets">
-    <div class="frow"><span class="lab">Source</span>${pills("src", [["", "All"], ["skill", "Skill clips"], ["taskblind", "Task-blind"], ["procedural", "Procedural"], ["recorded", "Recorded scenes"]])}</div>
+    <div class="frow"><span class="lab">Source</span>${pills("src", [["", "All"], ["skill", "Skill clips"], ["taskblind", "Task-blind"], ["procedural", "Procedural"], ["recorded", "Recorded scenes"], ["contributed", "Contributed"]])}</div>
     <div class="frow"><span class="lab">Skill</span>${pills("skill", [["", "Any"], ...skills.map(s => [s, nice(s)])])}</div>
     <div class="frow"><span class="lab">Body plan</span>${pills("kind", [["", "Any"], ...kinds.map(k => [k, k])])}</div>
     <div class="frow"><span class="lab">Made with</span>${pills("arm", [["", "Any"], ["P", "Primitives"], ["J", "Joint keyframes"]])}</div>
@@ -452,23 +481,27 @@ function wireBrowse() {
   const items = () => {
     const q = norm(F.q.trim()), plain = !F.skill && F.arm !== "J" && F.valid === "" && F.label === "";
     const rank = { skill: 0, taskblind: 1, procedural: 2 };
-    const gen = F.src === "recorded" ? [] : filtered().map(c => ({ c })).sort((a, b) => (!a.c.video - !b.c.video) || (rank[a.c.src] - rank[b.c.src]));
+    // contributed recordings: a task as their skill, and a label check only where the benchmark's test was passed
+    const con = (F.src === "" || F.src === "contributed") && F.arm !== "J" && F.valid === "" && F.label !== "0"
+      ? S.contrib.filter(k => (!F.skill || k.skill === F.skill) && (!F.body || k.page === F.body) && (!F.kind || k.plan === F.kind) && (F.label === "" || k.label)
+          && (!F.arm || k.motion === "kinematic") && (!q || norm(`${k.robot} ${k.body} ${k.skill} ${nice(k.skill)} ${k.by} ${aliasOf(k.page)}`).includes(q))).map(k => ({ k })) : [];
+    const gen = F.src === "recorded" || F.src === "contributed" ? [] : filtered().map(c => ({ c })).sort((a, b) => (!a.c.video - !b.c.video) || (rank[a.c.src] - rank[b.c.src]));
     const rec = (F.src === "" || F.src === "recorded") && plain
       ? S.recorded.flatMap(g => g.clips.map(c => ({ g, c }))).filter(x => (!F.body || x.g.page_body === F.body) && (!F.kind || x.g.kind_label === F.kind)
           && (!q || norm(`${x.g.name} ${(x.g.aliases || []).join(" ")} ${x.g.page_body} ${x.c.title} ${x.c.task} ${x.c.made?.category || ""}`).includes(q))) : [];
-    if (F.body) return rec.concat(gen);
+    if (F.body) return rec.concat(gen, con);
     const by = new Map();
-    for (const x of rec.concat(gen)) { const k = x.g ? x.g.page_body : x.c.body; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+    for (const x of rec.concat(gen, con)) { const k = x.k ? x.k.page : x.g ? x.g.page_body : x.c.body; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
     const all = [...by.values()], withScenes = all.filter(v => v[0].g), without = all.filter(v => !v[0].g), qs = [];
     for (let i = 0; i < Math.max(withScenes.length, without.length); i++) { if (without[i]) qs.push(without[i]); if (withScenes[i]) qs.push(withScenes[i]); }
-    const out = [], n = rec.length + gen.length;
+    const out = [], n = rec.length + gen.length + con.length;
     for (let i = 0; out.length < n; i++) for (const v of qs) if (i < v.length) out.push(v[i]);
     return out;
   };
   const draw = () => {
-    const xs = items(), nr = xs.filter(x => x.g).length, ng = xs.length - nr, g = $("#grid");
-    $("#count").textContent = nr && ng ? `${ng.toLocaleString()} clips · ${nr} in recorded scenes` : nr ? `${nr} recorded motions` : `${ng.toLocaleString()} clips`;
-    g.innerHTML = xs.length ? xs.slice(0, F.n).map(x => x.g ? recCard(x.g, x.c) : card(x.c)).join("") : `<div class="empty-state" style="grid-column:1/-1">No clips match these filters. Clear one of them to see more.</div>`;
+    const xs = items(), nr = xs.filter(x => x.g).length, nc = xs.filter(x => x.k).length, ng = xs.length - nr - nc, g = $("#grid");
+    $("#count").textContent = [ng && `${ng.toLocaleString()} clips`, nr && `${nr} in recorded scenes`, nc && `${nc} contributed`].filter(Boolean).join(" · ") || "0 clips";
+    g.innerHTML = xs.length ? xs.slice(0, F.n).map(x => x.k ? conCard(x.k) : x.g ? recCard(x.g, x.c) : card(x.c)).join("") : `<div class="empty-state" style="grid-column:1/-1">No clips match these filters. Clear one of them to see more.</div>`;
     $("#moreb").hidden = xs.length <= F.n;
     wireVideos(g);
   };
@@ -481,9 +514,9 @@ function wireBrowse() {
   let t; $("#fq").oninput = e => { clearTimeout(t); t = setTimeout(() => { F.q = e.target.value; F.n = 60; draw(); }, 200); };
   $("#moreb").onclick = () => { F.n += 60; draw(); };
   $("#rand").onclick = () => {
-    const xs = items().filter(x => x.c.video); if (!xs.length) return;
+    const xs = items().filter(x => (x.k || x.c).video); if (!xs.length) return;
     const x = xs[Math.floor(Math.random() * xs.length)];
-    location.hash = x.g ? `#/recorded/${x.c.id}` : `#/clip/${x.c.id}`;
+    location.hash = x.k ? `#/contributed/${x.k.id}` : x.g ? `#/recorded/${x.c.id}` : `#/clip/${x.c.id}`;
   };
   draw();
 }
@@ -660,9 +693,10 @@ function robotPage(body) {
     if (!g) return `<div class="wrap page"><div class="empty-state">No robot ${esc(body)}.</div></div>`;
     return `<div class="wrap page">
   <div class="crumbs"><a href="#/robots">Robots</a> / ${esc(g.name)}</div>
-  <div class="chead"><h1><b>${esc(g.name)}</b></h1><span class="tag ho">recorded motions only</span></div>
+  <div class="chead"><h1><b>${esc(g.name)}</b></h1><span class="tag ho">simulation only</span></div>
   <p class="lede">This robot is in the dataset with ${g.clips.length} motions recorded in physics simulation, each in a scene built for it. They were not generated by the pipeline, which has written no primitives for this robot.</p>
   <div class="grid">${g.clips.map(c => recCard(g, c)).join("")}</div>
+  ${contribOf(body)}
 </div>`;
   }
   const cs = (S.byBody[body] || []);
@@ -682,10 +716,150 @@ function robotPage(body) {
   <div style="margin-top:28px"><div class="eyebrow" style="margin-bottom:10px">Skill and task-blind clips</div><div class="grid">${skillClips.map(card).join("")}</div></div>
   ${proc.length ? `<div style="margin-top:28px"><div class="eyebrow" style="margin-bottom:10px">Procedural sample</div><div class="grid">${proc.map(card).join("")}</div></div>` : ""}
   ${recordedOf(body)}
+  ${contribOf(body)}
 </div>`;
 }
 function getPage() {
   return `<div class="page" style="padding:0">${getSection()}</div>`;
+}
+
+// ------------------------------------------------------------------ contributed recordings (index/contributions.jsonl)
+const CREDIT = () => { const m = new Map(); for (const k of S.contrib) { const c = m.get(k.by) || { n: 0, r: new Set(), s: new Set() }; c.n++; c.r.add(k.robot); c.s.add(k.skill); m.set(k.by, c); } return [...m].sort((a, b) => b[1].n - a[1].n); };
+const upper = t => t.replace(/^./, c => c.toUpperCase());
+function conCard(k) {
+  return `<a class="card" href="#/contributed/${esc(k.id)}">${vid(k.video)}<div class="t"><div class="h"><b>${esc(k.robot)}</b><span>${fmt(k.dur, 1)} s</span></div>
+    <div class="rt">${esc(nice(k.skill))}</div><div class="badges"><span class="badge">${k.motion === "kinematic" ? "kinematic" : "physics simulation"}</span></div></div></a>`;
+}
+function contribOf(body) {
+  const ks = S.contrib.filter(k => k.page === body); if (!ks.length) return "";
+  return `<div style="margin-top:28px"><div class="eyebrow" style="margin-bottom:10px">Contributed recordings</div><div class="grid">${ks.slice(0, 12).map(conCard).join("")}</div>
+    ${ks.length > 12 ? `<a class="btn small ghost" style="margin-top:12px" href="#/browse/src=contributed&body=${esc(body)}">All ${ks.length} of them</a>` : ""}</div>`;
+}
+function contributedPage(id) {
+  const k = S.contrib.find(x => x.id === id);
+  if (!k) return `<div class="wrap page"><div class="empty-state">No contributed recording ${esc(id)}.</div></div>`;
+  const file = (p, t) => `<a href="${esc(hfFile(p))}" target="_blank" rel="noopener">${t}</a>`, kin = k.motion === "kinematic";
+  const more = S.contrib.filter(x => x.page === k.page && x.id !== id).sort((a, b) => (b.skill === k.skill) - (a.skill === k.skill)).slice(0, 8);
+  return `<div class="wrap page">
+  <div class="crumbs"><a href="#/browse/src=contributed&body=&q=">Contributed recordings</a> / <a href="#/robot/${esc(k.page)}">${esc(k.robot)}</a></div>
+  <div class="chead"><h1><b>${esc(upper(nice(k.skill)))}</b> on ${esc(k.robot)}</h1></div>
+  <div class="cgrid">
+    <div class="stack"><div class="player"><video src="${esc(k.video)}" muted loop playsinline autoplay controls></video></div></div>
+    <div class="stack"><div class="panel"><h2>Recording</h2><dl class="kv">
+      <dt>Task</dt><dd>${esc(k.goal || nice(k.skill))}</dd>
+      <dt>How it was made</dt><dd>${kin ? `kinematic: a sequence over ${k.prims === "standard" ? "the robot's released primitives" : "the robot's primitives, extended for this clip"}, passing every motion check` : "physics simulation in a scene built for the task"}</dd>
+      <dt>Test it passed</dt><dd>${esc({ "benchmark pass": "the benchmark's fixed test of this skill", "task-specific pass": "a test written for this task", "scene simulation pass": "a test written for this scene" }[k.outcome] || k.outcome)}</dd>
+      <dt>Length</dt><dd>${fmt(k.dur, 1)} s${k.cut ? " (the preview is sped up or cut)" : ""}</dd>
+      <dt>Contributor</dt><dd>${esc(k.by)}, <a href="https://huggingface.co/datasets/${esc(S.meta.hf_repo)}/discussions/${k.pr}" target="_blank" rel="noopener">pull request ${k.pr}</a></dd>
+      <dt>Files</dt><dd>${file(k.npz, "arrays (.npz)")} · ${file(k.side, "record (.json)")}</dd></dl></div></div>
+  </div>
+  <div style="margin-top:28px"><div class="eyebrow" style="margin-bottom:10px">More of this robot</div><div class="grid">${more.map(conCard).join("")}</div></div>
+</div>`;
+}
+
+// ------------------------------------------------------------------ contribute
+function contributeSection(full) {
+  const repo = S.meta.hf_repo, code = REPO_OPEN ? `<a href="${REPO_URL}" target="_blank" rel="noopener">the Rigby repository</a>` : "the Rigby repository, which opens with the paper,";
+  return `<section class="band${full ? "" : " dots"}" id="contribute">
+  <div class="wrap">
+    <h2 class="h2">Add <b>your robot</b></h2>
+    <p class="lede">The dataset grows with motions from the community. Bring a robot model, or make new motions for one of the ${S.meta.stats.total_robots} robots here, and they join the dataset with your name on every recording.</p>
+    <div class="steps3">
+      <div class="step"><h3>Make motions</h3><p>Run ${code} on your robot's URDF or MJCF file. It measures the robot, builds its primitives and writes motions. You or your coding agent can drive it with your own API key.</p></div>
+      <div class="step"><h3>Check them</h3><p>Every kinematic motion has to pass the same checks as the released ones. A physics simulation comes with its scene and the test it passed.</p></div>
+      <div class="step"><h3>Open a pull request</h3><p>One command offers your motions as a pull request on Hugging Face, in a folder of their own. We review it, merge it and add it to the matrix.</p></div>
+    </div>
+    <div class="ctas" style="margin-top:20px"><a class="btn" href="https://huggingface.co/datasets/${esc(repo)}/discussions" target="_blank" rel="noopener"><img class="hfi" src="hf-logo.svg" alt="">Pull requests and questions</a>${REPO_OPEN ? `<a class="btn ghost" href="${REPO_URL}" target="_blank" rel="noopener">Code on GitHub</a>` : `<span class="btn ghost soon" aria-disabled="true">Code on GitHub<small>soon</small></span>`}</div>
+    ${S.contrib.length ? `<h3 class="h3">Contributors</h3><table class="credits"><thead><tr><th>Name</th><th>Recordings</th><th>Robots</th><th>Skills</th></tr></thead><tbody>${CREDIT().map(([n, c]) => `<tr><td>${esc(n)}</td><td>${fmt(c.n)}</td><td>${c.r.size}</td><td>${c.s.size}</td></tr>`).join("")}</tbody></table>` : ""}
+    <p class="note" style="margin-top:14px;max-width:80ch">Contributions are released under CC BY-NC 4.0, so send only models and motions you may share.</p>
+  </div>
+</section>`;
+}
+
+// ------------------------------------------------------------------ the Robot-Skill Matrix
+const OUT = { b: "passed the benchmark's test", t: "passed a task-specific test", s: "passed its scene's test", h: "passed its author's validation",
+  u: "valid motion, missed the skill's test", m: "matches this skill by its measured motion", g: "named by the script that made it", x: "unclassified" };
+const SIM_TYPES = new Set(["imported", "physics", "precision", "water"]);
+const MX = { hab: "land", show: "pass", q: "", sel: null, i: 0 };
+async function matrixPage(app, rest) {
+  if (!S.matrix) {
+    app.innerHTML = `<div class="wrap page"><p class="note">Loading the matrix…</p></div>`;
+    try { S.matrix = await fetch(`data/matrix.json?v=${Date.now()}`).then(r => r.json()); } catch { app.innerHTML = `<div class="wrap page"><div class="empty-state">The matrix could not be loaded. Reload the page to try again.</div></div>`; return; }
+    if (!/^#\/?matrix/.test(location.hash)) return;
+  }
+  const M = S.matrix, [h, body, skill] = rest;
+  if (h === "marine" || h === "land") MX.hab = h;
+  MX.sel = null; MX.i = 0;
+  app.innerHTML = `<div class="wrap page">
+  <h1 class="h2">Robot&ndash;Skill <b>Matrix</b></h1>
+  <p class="lede">Each cell counts the recordings of one robot doing one skill. An empty cell means the dataset has no such recording, not that the robot could not do it.</p>
+  <div class="mxbar">
+    <div class="seg" role="group" aria-label="Robots">${M.habitats.map(x => `<button data-h="${x.id}" aria-pressed="${x.id === MX.hab}">${esc(x.name)}</button>`).join("")}</div>
+    <div class="seg" role="group" aria-label="Recordings"><button data-s="pass" aria-pressed="${MX.show === "pass"}">Successful</button><button data-s="all" aria-pressed="${MX.show === "all"}">All recordings</button></div>
+    <input class="search" id="mxq" placeholder="Find a robot or a skill" aria-label="Find a robot or a skill" value="${esc(MX.q)}">
+    <span class="mxkey"><i class="k"></i>kinematic<i class="p"></i>physics simulation</span><span class="count" id="mxn"></span>
+  </div>
+  <div class="mxbody"><div class="mxscroll" id="mxt" tabindex="0" role="region" aria-label="Robot-Skill Matrix, scroll sideways"></div><aside class="panel mxside" id="mxside" aria-live="polite"></aside></div>
+</div>`;
+  const pass = r => "bts".includes(r[2]);
+  const H = () => M.habitats.find(x => x.id === MX.hab);
+  const recs = (r, s) => (H().cells[`${r},${s}`] || []).map(i => M.recs[i]).filter(x => MX.show === "all" || pass(x))
+    .sort((a, b) => (pass(b) - pass(a)) || (!a[4] - !b[4]));
+  const side = () => {
+    const el = $("#mxside"), hb = H();
+    if (!MX.sel) { el.innerHTML = `<p class="note">Pick a cell to watch its recordings.</p>`; return; }
+    const [r, s] = MX.sel, xs = recs(r, s); if (!xs.length) { MX.sel = null; return side(); }
+    MX.i = (MX.i + xs.length) % xs.length;
+    const x = xs[MX.i], con = S.contrib.find(k => k.id === x[0]);
+    const href = con ? `#/contributed/${x[0]}` : x[1] === "imported" ? `#/recorded/${x[0]}` : `#/clip/${x[0]}`;
+    el.innerHTML = `<div class="mxhead"><b>${esc(upper(nice(hb.skills[s][0])))}</b><span>${hb.robots[r][1] ? `<a href="#/robot/${esc(hb.robots[r][1])}">${esc(hb.robots[r][0])}</a>` : esc(hb.robots[r][0])}</span></div>
+      ${x[4] ? `<div class="player"><video src="${esc(media(x[4]))}" muted loop playsinline autoplay controls></video></div>` : `<div class="nopre">No preview video. The motion's page has its data files.</div>`}
+      <div class="mxnav"><button class="btn small ghost" id="mxp" ${xs.length < 2 ? "disabled" : ""} aria-label="Previous recording">Previous</button><span class="count">${MX.i + 1} of ${xs.length}</span><button class="btn small ghost" id="mxx" ${xs.length < 2 ? "disabled" : ""} aria-label="Next recording">Next</button></div>
+      <p class="mxout">${SIM_TYPES.has(x[1]) ? "Physics simulation" : "Kinematic"}; ${esc(OUT[x[2]])}.</p>
+      <a class="btn small ghost" href="${esc(href)}">Open this recording</a>`;
+    $("#mxp").onclick = () => { MX.i--; side(); }; $("#mxx").onclick = () => { MX.i++; side(); };
+  };
+  const pick = (r, s, show) => {
+    MX.sel = [r, s]; MX.i = 0; side();
+    document.querySelectorAll("#mxt .on").forEach(e => e.classList.remove("on"));
+    const c = $(`#mxt [data-c="${r},${s}"]`); if (c) { c.classList.add("on"); if (show) c.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" }); }
+    const hb = H(); history.replaceState(null, "", `#/matrix/${hb.id}/${hb.robots[r][1] || r}/${hb.skills[s][0]}`);
+  };
+  const draw = () => {
+    const hb = H(), q = norm(MX.q.trim()), hitR = hb.robots.map(([n, b]) => norm(`${n} ${b || ""} ${aliasOf(b)}`).includes(q)), hitS = hb.skills.map(([k, g]) => norm(`${nice(k)} ${k} ${g}`).includes(q));
+    // a search that names robots keeps their rows; one that names skills keeps their columns
+    const anyR = hitR.some(Boolean), anyS = hitS.some(Boolean);
+    const rs = hb.robots.map((_, i) => i).filter(i => !q || (anyR ? hitR[i] : anyS));
+    const ss = hb.skills.map((_, i) => i).filter(i => !q || (anyR ? true : hitS[i]));
+    let used = 0; const seen = new Set(), groups = [];
+    for (const s of ss) { const g = hb.skills[s][1]; if (groups.length && groups.at(-1)[0] === g) groups.at(-1)[1]++; else groups.push([g, 1]); }
+    const first = new Set(); let at = 0; for (const [, n] of groups) { first.add(ss[at]); at += n; }
+    const rows = rs.map(r => `<tr><th scope="row">${hb.robots[r][1] ? `<a href="#/robot/${esc(hb.robots[r][1])}">${esc(hb.robots[r][0])}</a>` : esc(hb.robots[r][0])}</th>${ss.map(s => {
+      const xs = recs(r, s); xs.forEach(x => seen.add(x[0])); if (xs.length) used++;
+      return `<td${first.has(s) ? ' class="f"' : ""}>${xs.length ? `<button data-c="${r},${s}" class="${SIM_TYPES.has(xs[0][1]) ? "p" : "k"}${xs.length > 4 ? " d3" : xs.length > 1 ? " d2" : ""}" aria-label="${esc(hb.robots[r][0])}, ${esc(nice(hb.skills[s][0]))}: ${xs.length}">${xs.length}</button>` : ""}</td>`; }).join("")}</tr>`).join("");
+    $("#mxt").innerHTML = rs.length && ss.length ? `<table class="mxx"><thead><tr><th class="c" rowspan="2"></th>${groups.map(([g, n]) => `<th class="g f" colspan="${n}" scope="colgroup" title="${esc(g)}"><span>${esc(g)}</span></th>`).join("")}</tr>
+      <tr>${ss.map(s => `<th class="s${first.has(s) ? " f" : ""}" scope="col"><span>${esc(nice(hb.skills[s][0]))}</span></th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>` : `<div class="empty-state">No robot or skill matches. Clear the search to see all of them.</div>`;
+    $("#mxn").textContent = `${fmt(seen.size)} recordings in ${fmt(used)} cells`;
+    document.querySelectorAll("#mxt button").forEach(b => b.onclick = () => pick(...b.dataset.c.split(",").map(Number)));
+    if (MX.sel && !recs(...MX.sel).length) MX.sel = null;
+    if (MX.sel) $(`#mxt [data-c="${MX.sel}"]`)?.classList.add("on");
+    side();
+  };
+  const start = () => { if (MX.sel) return; const b = $("#mxt button"); if (b) { MX.sel = b.dataset.c.split(",").map(Number); MX.i = 0; b.classList.add("on"); side(); } };
+  document.querySelectorAll(".mxbar .seg button").forEach(b => b.onclick = () => {
+    if (b.dataset.h) { MX.hab = b.dataset.h; MX.sel = null; history.replaceState(null, "", `#/matrix/${MX.hab}`); } else MX.show = b.dataset.s;
+    b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); draw(); start();
+  });
+  let t; $("#mxq").oninput = e => { clearTimeout(t); t = setTimeout(() => { MX.q = e.target.value; draw(); }, 150); };
+  if (body && skill) {
+    MX.q = ""; $("#mxq").value = "";
+    const hb = H(), r = hb.robots.findIndex(x => x[1] === body), s = hb.skills.findIndex(x => x[0] === skill);
+    if (r >= 0 && s >= 0) {
+      if (!recs(r, s).length) { MX.show = "all"; document.querySelectorAll("[data-s]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.s === "all"))); }
+      if (recs(r, s).length) { draw(); return pick(r, s, true); }
+    }
+  }
+  draw(); start(); window.scrollTo(0, 0);
 }
 
 boot().catch(e => { $("#app").innerHTML = `<div class="wrap page"><div class="empty-state">The dataset index could not be loaded (${esc(e.message)}). Run build_site.py on the release folder, then serve that folder.</div></div>`; });
